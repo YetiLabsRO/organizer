@@ -266,15 +266,20 @@ def _env_int(key, default):
     return config(key, default=default, cast=lambda v: int(_strip_inline_comment(v)))
 
 
-# Cache — holds the DRF throttle counters, so it must be shared across uvicorn workers: Redis (DB
-# index /2, apart from Celery /0 and Channels /1). Tests use the per-process in-memory cache.
+# Cache — holds the DRF throttle counters, so it must be shared across uvicorn workers. It defaults to
+# the Redis Channels already uses (every deployment sets CHANNELS_REDIS_URL), keys kept apart by
+# KEY_PREFIX; CACHE_REDIS_URL overrides it. A default of its own (localhost) would make the
+# fail-open throttles silently do nothing where it is unset. Tests use the per-process cache.
 if "test" in sys.argv:
     CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 else:
     CACHES = {
         "default": {
             "BACKEND": "django.core.cache.backends.redis.RedisCache",
-            "LOCATION": _strip_inline_comment(config("CACHE_REDIS_URL", default="redis://localhost:6379/2")),
+            "LOCATION": _strip_inline_comment(
+                config("CACHE_REDIS_URL", default=config("CHANNELS_REDIS_URL", default="redis://localhost:6379/1"))
+            ),
+            "KEY_PREFIX": "cache",
         },
     }
 
