@@ -1,4 +1,9 @@
-from dj_rest_auth.serializers import TokenSerializer
+from dj_rest_auth.serializers import PasswordResetConfirmSerializer, TokenSerializer
+from django.contrib.auth import get_user_model
+from django.contrib.auth.forms import SetPasswordForm
+from django.contrib.auth.tokens import default_token_generator
+from django.utils.encoding import force_str
+from django.utils.http import urlsafe_base64_decode
 from rest_framework import serializers
 from rest_framework.authtoken.models import Token
 from rest_framework.relations import PrimaryKeyRelatedField
@@ -262,3 +267,29 @@ class UserTokenSerializer(TokenSerializer):
     def user_role(self, obj):
         #   TODO: implement roles
         return "admin"
+
+
+INVALID_RESET_LINK = "Invalid or expired password reset link."
+
+
+class PasswordResetConfirmUniformSerializer(PasswordResetConfirmSerializer):
+    """Answers one identical error for a bad uid, an unknown user and a bad token.
+
+    The stock serializer reports ``uid`` vs ``token`` separately, which tells an attacker whether a
+    primary key exists. Password-validation errors are only reported once uid and token are valid.
+    """
+
+    def validate(self, attrs):
+        user = None
+        try:
+            user = get_user_model()._default_manager.get(pk=force_str(urlsafe_base64_decode(attrs["uid"])))
+        except (TypeError, ValueError, OverflowError, get_user_model().DoesNotExist):
+            pass
+        if user is None or not default_token_generator.check_token(user, attrs["token"]):
+            raise serializers.ValidationError({"non_field_errors": [INVALID_RESET_LINK]})
+
+        self.user = user
+        self.set_password_form = SetPasswordForm(user=user, data=attrs)
+        if not self.set_password_form.is_valid():
+            raise serializers.ValidationError(self.set_password_form.errors)
+        return attrs

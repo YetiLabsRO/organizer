@@ -95,6 +95,11 @@ Two mechanisms:
    `organizer/settings.py` `REST_FRAMEWORK`. The token payload is customized by `UserTokenSerializer`
    (`tasks/api/serializers.py`) returning `{key, user, role}` (wired via
    `REST_AUTH["TOKEN_SERIALIZER"]`). This is what the Angular app uses.
+   Login, password reset and reset-confirm are throttled per client IP (`tasks/api/auth.py`; rates in
+   `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]`, counters in the Redis `CACHES` default, `NUM_PROXIES=1` = trust the
+   rightmost `X-Forwarded-For` entry written by the edge nginx); the admin login has a small cache counter. Reset-confirm
+   answers one identical error for a bad uid, unknown user or bad token. The `/ws/` router validates `Origin`
+   against `ALLOWED_HOSTS`.
 2. **OAuth 2.1 (MCP)** — `django-oauth-toolkit` is the authorization server for the `/mcp` endpoint:
    authorization-code + PKCE, opaque `read`/`write` access tokens, mounted at `/o/`. Discovery is
    served for MCP clients: RFC 8414 metadata at `/.well-known/oauth-authorization-server` and RFC
