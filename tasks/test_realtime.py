@@ -16,6 +16,7 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from rest_framework.authtoken.models import Token
 
 from organizer.asgi import application
+from tasks.routing import websocket_application
 from tasks.models import Project, Tag, TaskItem
 from tasks.realtime import send_to_user, user_group_name
 
@@ -126,9 +127,13 @@ class TaskEventsConsumerTests(TransactionTestCase):
         self.token = Token.objects.create(user=self.user)
         self.other = User.objects.create_user(username="other", password="pw")
         self.other_token = Token.objects.create(user=self.other)
+        # The router validates Origin against ALLOWED_HOSTS captured at import time; pin it here.
+        patcher = mock.patch.object(websocket_application, "allowed_origins", ["localhost"])
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     async def _connect(self):
-        communicator = WebsocketCommunicator(application, "/ws/tasks/")
+        communicator = WebsocketCommunicator(application, "/ws/tasks/", headers=[(b"origin", b"http://localhost")])
         connected, _ = await communicator.connect()
         self.assertTrue(connected)
         return communicator

@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/3.2/ref/settings/
 """
 
+import sys
 from pathlib import Path
 
 from decouple import AutoConfig, Config, Csv, RepositoryEnv
@@ -224,11 +225,27 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_FILTER_BACKENDS': (
         'django_filters.rest_framework.DjangoFilterBackend',
-    )
+    ),
+    # Per-IP limits on the unauthenticated auth endpoints; the throttle classes themselves are set
+    # on the views in tasks/api/auth.py.
+    'DEFAULT_THROTTLE_RATES': {
+        'login_burst': '10/min',
+        'login_sustained': '50/hour',
+        'password_reset': '5/hour',
+        'password_reset_confirm': '20/hour',
+    },
+    # Trusted proxies appending to X-Forwarded-For: the edge nginx (deploy/docker/nginx) writes the
+    # real client IP as the rightmost entry. Set to 0 when running without a proxy.
+    'NUM_PROXIES': int(config("NUM_PROXIES", default=1)),
 }
+
+# Django admin login: POSTs allowed per IP per window before a 429 (see tasks/api/auth.py).
+ADMIN_LOGIN_ATTEMPTS = 10
+ADMIN_LOGIN_WINDOW_SECONDS = 60
 
 REST_AUTH = {
     "TOKEN_SERIALIZER": "tasks.api.serializers.UserTokenSerializer",
+    "PASSWORD_RESET_CONFIRM_SERIALIZER": "tasks.api.serializers.PasswordResetConfirmUniformSerializer",
 }
 
 CORS_ALLOWED_ORIGINS = config(
@@ -248,6 +265,23 @@ def _strip_inline_comment(value):
 def _env_int(key, default):
     return config(key, default=default, cast=lambda v: int(_strip_inline_comment(v)))
 
+
+# Cache — holds the DRF throttle counters, so it must be shared across uvicorn workers. It defaults to
+# the Redis Channels already uses (every deployment sets CHANNELS_REDIS_URL), keys kept apart by
+# KEY_PREFIX; CACHE_REDIS_URL overrides it. A default of its own (localhost) would make the
+# fail-open throttles silently do nothing where it is unset. Tests use the per-process cache.
+if "test" in sys.argv:
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": _strip_inline_comment(
+                config("CACHE_REDIS_URL", default=config("CHANNELS_REDIS_URL", default="redis://localhost:6379/1"))
+            ),
+            "KEY_PREFIX": "cache",
+        },
+    }
 
 # Celery — drives recurring-task generation via celery beat. The broker is Redis by default.
 # The REST API does not require Celery; only automatic task generation depends on it. Generation can

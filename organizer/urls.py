@@ -7,6 +7,12 @@ from integrations.notion.urls import browser_urlpatterns as notion_browser_urls
 from integrations.volunhub.urls import api_urlpatterns as volunhub_api_urls
 from integrations.volunhub.urls import browser_urlpatterns as volunhub_browser_urls
 from mcp_server.oauth_views import RegisterClientView, authorization_server_metadata
+from tasks.api.auth import (
+    ThrottledLoginView,
+    ThrottledPasswordResetConfirmView,
+    ThrottledPasswordResetView,
+    throttle_admin_login,
+)
 from tasks.views import (
     MainAppView,
     ProjectViewSet,
@@ -17,6 +23,7 @@ from tasks.views import (
 )
 
 admin.autodiscover()
+admin.site.login = throttle_admin_login(admin.site.login)
 
 router = DefaultRouter()
 router.register(r'task', TaskItemViewSet)
@@ -29,6 +36,13 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('', MainAppView.as_view(), {}, "index"),
     path('api/', include(router.urls)),
+    path('rest-auth/login/', ThrottledLoginView.as_view(), name='rest_login'),
+    path('rest-auth/password/reset/', ThrottledPasswordResetView.as_view(), name='rest_password_reset'),
+    path(
+        'rest-auth/password/reset/confirm/',
+        ThrottledPasswordResetConfirmView.as_view(),
+        name='rest_password_reset_confirm',
+    ),
     path('rest-auth/', include('dj_rest_auth.urls')),
 
     # Notion sync (integrations/notion/). The DRF endpoints sit under /api/ with everything else;
